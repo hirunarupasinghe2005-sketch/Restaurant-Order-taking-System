@@ -2,6 +2,13 @@
 import { useEffect, useState } from "react";
 import axios from "axios";
 import { io } from "socket.io-client";
+import chickenKottu from "./assets/menu/chicken-kottu.jpg";
+import noodles from "./assets/menu/noodles.jpg";
+import friedRice from "./assets/menu/fried-rice.jpg";
+import eggKottu from "./assets/menu/egg-kottu.jpg";
+import cocaCola from "./assets/menu/coca-cola.jpg";
+import chickenBurger from "./assets/menu/chicken-burger.jpg";
+import pizza from "./assets/menu/pizza.jpg";
 
 import {
   UtensilsCrossed,
@@ -18,6 +25,16 @@ import {
 } from "lucide-react";
 
 const API = "http://127.0.0.1:5000";
+
+const menuPhotos = new Map([
+  ["123", chickenKottu],
+  ["124", noodles],
+  ["125", friedRice],
+  ["126", eggKottu],
+  ["127", cocaCola],
+  ["128", chickenBurger],
+  ["129", pizza]
+]);
 
 const money = (value) =>
   "Rs. " + Number(value).toLocaleString("en-LK");
@@ -540,40 +557,33 @@ function App() {
 
           <section className="menu-grid">
 
-            {menu.map((food) => (
+            {menu.map((food) => {
+              const photo = menuPhotos.get(String(food.food_code));
 
-              <article
-                className="menu-card"
-                key={food.food_code}
-              >
+              return (
+                <article className="menu-card" key={food.food_code}>
+                  <div className="menu-photo">
+                    {photo ? (
+                      <img src={photo} alt="" loading="lazy" decoding="async" />
+                    ) : (
+                      <UtensilsCrossed size={36} aria-hidden="true" />
+                    )}
+                  </div>
 
-                <div className="food-icon">
-                  <UtensilsCrossed size={28} />
-                </div>
+                  <div className="menu-card-details">
+                    <span className="table-tag">CODE: {food.food_code}</span>
+                    <h3>{food.food_name}</h3>
 
-                <span className="table-tag">
-                  CODE: {food.food_code}
-                </span>
-
-                <h3>{food.food_name}</h3>
-
-                <h2>{money(food.price)}</h2>
-
-                <span className={
-                  `badge ${
-                    food.available
-                      ? "served"
-                      : "cancelled"
-                  }`
-                }>
-                  {food.available
-                    ? "Available"
-                    : "Unavailable"}
-                </span>
-
-              </article>
-
-            ))}
+                    <div className="menu-card-footer">
+                      <p>{money(food.price)}</p>
+                      <span className={`badge ${food.available ? "served" : "cancelled"}`}>
+                        {food.available ? "Available" : "Unavailable"}
+                      </span>
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
 
           </section>
 
