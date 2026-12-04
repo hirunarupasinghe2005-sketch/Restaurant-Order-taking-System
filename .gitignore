@@ -1,0 +1,13 @@
+
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+*.log
+secrets.h
+.vscode/
