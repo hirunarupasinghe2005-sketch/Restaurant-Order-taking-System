@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "author": "Restaurant Ordering System",
+  "editor": "wokwi",
+  "parts": [
+    { "type": "board-esp32-devkit-c-v4", "id": "esp", "top": 163.2, "left": 187.24, "attrs": {} },
+    {
+      "type": "wokwi-membrane-keypad",
+      "id": "keypad",
+      "top": -136.4,
+      "left": -157.6,
+      "attrs": {}
+    },
+    {
+      "type": "board-ssd1306",
+      "id": "oled",
+      "top": 89.54,
+      "left": 345.83,
+      "attrs": { "i2cAddress": "0x3c" }
+    }
+  ],
+  "connections": [
+    [ "keypad:R1", "esp:13", "green", [ "v70", "*", "h-20" ] ],
+    [ "keypad:R2", "esp:14", "blue", [ "v60", "*", "h-30" ] ],
+    [ "keypad:R3", "esp:25", "orange", [ "v50", "*", "h-40" ] ],
+    [ "keypad:R4", "esp:26", "purple", [ "v40", "*", "h-50" ] ],
+    [ "keypad:C1", "esp:27", "gold", [ "v30", "*", "h-60" ] ],
+    [ "keypad:C2", "esp:32", "cyan", [ "v20", "*", "h-70" ] ],
+    [ "keypad:C3", "esp:33", "gray", [ "v10", "*", "h-80" ] ],
+    [ "keypad:C4", "esp:19", "magenta", [ "v180", "h330", "*", "h50" ] ],
+    [ "oled:VCC", "esp:3V3", "red", [ "v-100", "*", "v-120", "h-15" ] ],
+    [ "oled:GND", "esp:GND.1", "black", [ "v-115", "*", "v-240", "h-30" ] ],
+    [ "oled:SDA", "esp:21", "limegreen", [ "v-25", "*", "h35" ] ],
+    [ "oled:SCL", "esp:22", "dodgerblue", [ "v-40", "*", "h25" ] ]
+  ],
+  "dependencies": {}
+}
