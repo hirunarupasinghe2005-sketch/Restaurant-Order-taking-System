@@ -60,8 +60,14 @@ The public endpoint accepts `POST /api/device/orders` with `Content-Type: applic
 
 The ESP32 logs the connection stage and reports the TLS error separately from the HTTP status. An X.509 validation error calls for checking the UTC clock, hostname, and CA chain. An unexpected EOF alone does not identify which peer closed the connection or why. Compare the simulator's `D` probe with the same HTTPS request from the host PC. If DNS and TCP succeed but Wokwi alone fails during TLS, download the simulation's Wi-Fi capture before changing certificates or tunnel providers. Keep certificate verification enabled.
 
+Use the repository's `diagram.json`, including its explicit 80 MHz simulator CPU limit. At Wokwi's default CPU cap, a packet capture showed that verified TLS received the server certificate but the connection closed about 12 seconds later. The simulated ESP32 sent its next handshake message after about 16 seconds. The higher CPU limit reduces the simulated time spent on certificate verification and key exchange. [Wokwi CPU frequency limit](https://docs.wokwi.com/guides/esp32#cpu-frequency-limit)
+
 If Wokwi's toolbar reports an error connecting to `wss://netwi.wokwi.com/`, the browser's connection to Wokwi's public Internet gateway has failed before reaching Cloudflare. Stop and restart the simulation to open a new browser connection. Wait for the `[dhcp]` serial line before submitting the first order. If the WebSocket failure persists, the Cloudflare endpoint can still be checked independently with the HTTPS probe above.
 
 A Quick Tunnel is temporary. A named Cloudflare Tunnel can provide a stable hostname if contributors have a domain configured with Cloudflare. It still routes through Wokwi's public Internet gateway and still needs the device authentication, rate limiting, and HTTPS validation. Use the same device-gateway-only origin if you switch.
+
+## Verified integration run
+
+With the 80 MHz diagram and verified HTTPS, the browser ESP32 submitted `123#` through the Quick Tunnel. The gateway forwarded the request and returned HTTP 201. SQLite stored order #1 for Chicken Kottu at Rs. 850, the dashboard showed it via Socket.IO without a refresh, and the OLED displayed the confirmation. An HTTPS replay of that request returned HTTP 200 with the same order ID, one SQLite row, and no extra order event. The public gateway also returned HTTP 401 for a wrong key and HTTP 404 for an unavailable code. A separate test with a disposable database verified a gateway error during a backend outage and successful submission of the same request after recovery.
 
 [Wokwi ESP32 networking](https://docs.wokwi.com/guides/esp32-wifi) · [Cloudflare Quick Tunnels](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/)
