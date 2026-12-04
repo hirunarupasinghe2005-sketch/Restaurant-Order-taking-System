@@ -34,7 +34,8 @@ const char* DEVICE_ID = "TABLE_01";
 const char* GATEWAY_HOST = RESTRO_GATEWAY_HOST;
 const char* DEVICE_KEY = RESTRO_DEVICE_KEY;
 const char* ORDER_PATH = "/api/device/orders";
-const unsigned long WIFI_ATTEMPT_MS = 20000;
+const unsigned long WIFI_WAIT_MS = 30000;
+const unsigned long WIFI_RESTART_AFTER_MS = 45000;
 const unsigned long NTP_ATTEMPT_MS = 12000;
 const int CONNECT_TIMEOUT_MS = 8000;
 const int READ_TIMEOUT_MS = 12000;
@@ -583,17 +584,18 @@ bool waitForWiFi() {
   if (hasWiFiAddress()) return true;
 
   showScreen("WIFI CONNECTION", "Waiting for IP", "Please wait", "");
-  if (millis() - wifiAttemptStarted >= WIFI_ATTEMPT_MS) {
+  if (millis() - wifiAttemptStarted >= WIFI_RESTART_AFTER_MS) {
     WiFi.disconnect();
     startWiFiAttempt();
   }
 
-  while (!hasWiFiAddress() && millis() - wifiAttemptStarted < WIFI_ATTEMPT_MS) {
+  unsigned long waitStarted = millis();
+  while (!hasWiFiAddress() && millis() - waitStarted < WIFI_WAIT_MS) {
     delay(100);
   }
 
   if (hasWiFiAddress()) return true;
-  Serial.printf("[wifi] no DHCP address after %lu ms, status=%d\n", WIFI_ATTEMPT_MS, WiFi.status());
+  Serial.printf("[wifi] no DHCP address after waiting %lu ms, status=%d\n", WIFI_WAIT_MS, WiFi.status());
   return false;
 }
 

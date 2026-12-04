@@ -60,6 +60,8 @@ The public endpoint accepts `POST /api/device/orders` with `Content-Type: applic
 
 The ESP32 logs the connection stage and reports the TLS error separately from the HTTP status. An X.509 validation error calls for checking the UTC clock, hostname, and CA chain. An unexpected EOF alone does not identify which peer closed the connection or why. Compare the simulator's `D` probe with the same HTTPS request from the host PC. If DNS and TCP succeed but Wokwi alone fails during TLS, download the simulation's Wi-Fi capture before changing certificates or tunnel providers. Keep certificate verification enabled.
 
+If Wokwi's toolbar reports an error connecting to `wss://netwi.wokwi.com/`, the browser's connection to Wokwi's public Internet gateway has failed before reaching Cloudflare. Stop and restart the simulation to open a new browser connection. Wait for the `[dhcp]` serial line before submitting the first order. If the WebSocket failure persists, the Cloudflare endpoint can still be checked independently with the HTTPS probe above.
+
 A Quick Tunnel is temporary. A named Cloudflare Tunnel can provide a stable hostname if contributors have a domain configured with Cloudflare. It still routes through Wokwi's public Internet gateway and still needs the device authentication, rate limiting, and HTTPS validation. Use the same device-gateway-only origin if you switch.
 
 [Wokwi ESP32 networking](https://docs.wokwi.com/guides/esp32-wifi) · [Cloudflare Quick Tunnels](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/)
