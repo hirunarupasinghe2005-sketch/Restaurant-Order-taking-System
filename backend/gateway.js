@@ -33,6 +33,7 @@ function authenticateDevice(req, res, next) {
     providedKey.length !== expectedKey.length ||
     !crypto.timingSafeEqual(providedKey, expectedKey)
   ) {
+    console.warn("[device] rejected request: invalid device key");
     return res.status(401).json({
       success: false,
       message: "Unauthorized device"
@@ -59,6 +60,7 @@ function rateLimit(req, res, next) {
   requestCount++;
 
   if (requestCount > 30) {
+    res.set("Retry-After", String(Math.ceil((windowStart + 60000 - Date.now()) / 1000)));
     return res.status(429).json({
       success: false,
       message: "Too many requests"
@@ -135,6 +137,7 @@ app.post(
       );
 
       if (response.status >= 500) {
+        console.warn("[device] backend HTTP %d for request %j", response.status, requestId);
         return res.status(502).json({
           success: false,
           message: "Backend unavailable"
@@ -143,21 +146,20 @@ app.post(
 
       const data = await response.json();
 
-      if (response.ok) {
-        console.log(
-          "Device order received:",
-          deviceId,
-          foodCode
-        );
-      }
+      console.log(
+        "[device] %s code=%s request=%j HTTP %d order=%s",
+        deviceId, foodCode, requestId, response.status, data.order?.id ?? "-"
+      );
 
       return res.status(response.status).json(data);
 
-    } catch {
+    } catch (error) {
+      const timedOut = error.name === "TimeoutError";
+      console.warn("[device] upstream %s for request %j", error.cause?.code ?? error.name, requestId);
 
-      return res.status(502).json({
+      return res.status(timedOut ? 504 : 502).json({
         success: false,
-        message: "Backend unavailable"
+        message: timedOut ? "Backend timeout" : "Backend unavailable"
       });
 
     }
@@ -170,6 +172,21 @@ app.use((req, res) => {
   res.status(404).json({
     success: false,
     message: "Endpoint not available"
+  });
+});
+
+app.use((error, req, res, next) => {
+  if (res.headersSent) return next(error);
+
+  const status = error.status === 413 ? 413 : error.status === 400 ? 400 : 500;
+  if (status === 500) console.error("[device] unexpected error:", error.name);
+  return res.status(status).json({
+    success: false,
+    message: {
+      400: "Invalid JSON body",
+      413: "Request body too large",
+      500: "Gateway error"
+    }[status]
   });
 });
 

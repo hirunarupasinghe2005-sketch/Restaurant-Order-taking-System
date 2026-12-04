@@ -20,11 +20,24 @@ const char* WIFI_PASSWORD = "";
 const int TABLE_NUMBER = 1;
 const char* DEVICE_ID = "TABLE_01";
 
-const char* API_URL =
-  "https://YOUR-TUNNEL.trycloudflare.com/api/device/orders";
+#if __has_include("secrets.h")
+#include "secrets.h"
+#endif
 
-// Use a temporary test key; keep this project private.
-const char* DEVICE_KEY = "PASTE_NEW_DEVICE_KEY_HERE";
+#ifndef RESTRO_GATEWAY_HOST
+#define RESTRO_GATEWAY_HOST "YOUR-TUNNEL.trycloudflare.com"
+#endif
+#ifndef RESTRO_DEVICE_KEY
+#define RESTRO_DEVICE_KEY ""
+#endif
+
+const char* GATEWAY_HOST = RESTRO_GATEWAY_HOST;
+const char* DEVICE_KEY = RESTRO_DEVICE_KEY;
+const char* ORDER_PATH = "/api/device/orders";
+const unsigned long WIFI_ATTEMPT_MS = 20000;
+const unsigned long NTP_ATTEMPT_MS = 12000;
+const int CONNECT_TIMEOUT_MS = 8000;
+const int READ_TIMEOUT_MS = 12000;
 const char* ROOT_CA = R"PEM(
 -----BEGIN CERTIFICATE-----
 MIIDXzCCAkegAwIBAgILBAAAAAABIVhTCKIwDQYJKoZIhvcNAQELBQAwTDEgMB4GA1UECxMX
@@ -554,120 +567,118 @@ void showHomeScreen() {
 
 
 
-bool connectWiFi() {
+unsigned long wifiAttemptStarted = 0;
 
-  Serial.println("\nWIFI CONNECTION V5");
+void startWiFiAttempt() {
+  wifiAttemptStarted = millis();
+  Serial.println("[wifi] joining Wokwi-GUEST on channel 6");
+  WiFi.begin(WIFI_SSID, WIFI_PASSWORD, 6);
+}
 
-  static bool wifiStarted = false;
+bool hasWiFiAddress() {
+  return WiFi.status() == WL_CONNECTED && WiFi.localIP() != IPAddress(0, 0, 0, 0);
+}
 
-  static uint8_t bssid[] = {
-    0x42, 0x13, 0x37,
-    0x55, 0xAA, 0x01
-  };
+bool waitForWiFi() {
+  if (hasWiFiAddress()) return true;
 
-  if (WiFi.status() != WL_CONNECTED) {
-
-    showScreen(
-      "WIFI CONNECTION",
-      "Connecting...",
-      "Waiting for IP",
-      "Please wait"
-    );
-
-    // Start WiFi only once
-    if (!wifiStarted) {
-
-      WiFi.mode(WIFI_STA);
-      WiFi.setAutoReconnect(true);
-
-      WiFi.begin(
-        "Wokwi-GUEST",
-        "",
-        6,
-        bssid
-      );
-
-      wifiStarted = true;
-    }
-
-    unsigned long start = millis();
-
-    // Allow up to 120 seconds for connection
-    while (
-      WiFi.status() != WL_CONNECTED &&
-      millis() - start < 120000
-    ) {
-
-      delay(1000);
-
-      Serial.print("Waiting for WiFi: ");
-      Serial.print((millis() - start) / 1000);
-      Serial.print(" seconds | Status: ");
-      Serial.println(WiFi.status());
-    }
+  showScreen("WIFI CONNECTION", "Waiting for IP", "Please wait", "");
+  if (millis() - wifiAttemptStarted >= WIFI_ATTEMPT_MS) {
+    WiFi.disconnect();
+    startWiFiAttempt();
   }
 
-  if (WiFi.status() != WL_CONNECTED) {
+  while (!hasWiFiAddress() && millis() - wifiAttemptStarted < WIFI_ATTEMPT_MS) {
+    delay(100);
+  }
 
-    Serial.println("WiFi still not ready");
+  if (hasWiFiAddress()) return true;
+  Serial.printf("[wifi] no DHCP address after %lu ms, status=%d\n", WIFI_ATTEMPT_MS, WiFi.status());
+  return false;
+}
 
-    showScreen(
-      "WIFI NOT READY",
-      "Waiting for IP",
-      "Order not sent",
-      "#: Retry"
-    );
-
+bool prepareNetwork() {
+  if (!waitForWiFi()) {
+    showScreen("WIFI NOT READY", "Waiting for IP", "Check connection", "#: Retry");
     return false;
   }
 
-  Serial.println("WiFi Connected!");
+  IPAddress address;
+  if (WiFi.hostByName(GATEWAY_HOST, address) != 1) {
+    Serial.printf("[dns] failed to resolve %s\n", GATEWAY_HOST);
+    showScreen("DNS FAILED", "Check tunnel host", "", "#: Retry");
+    return false;
+  }
+  Serial.printf("[dns] %s -> %s\n", GATEWAY_HOST, address.toString().c_str());
 
-  Serial.print("IP Address: ");
-  Serial.println(WiFi.localIP());
-
-  // Synchronize time for HTTPS
   if (time(nullptr) < 1700000000) {
-
-    Serial.println("Synchronizing time...");
-
-    showScreen(
-      "TIME SYNC",
-      "Synchronizing...",
-      "HTTPS Setup",
-      "Please wait"
-    );
-
-    configTime(
-      0, 0,
-      "pool.ntp.org",
-      "time.google.com"
-    );
-
+    Serial.println("[ntp] synchronizing UTC for certificate validation");
+    showScreen("TIME SYNC", "Setting HTTPS clock", "Please wait", "");
+    configTime(0, 0, "pool.ntp.org", "time.google.com");
     struct tm timeinfo;
-
-    if (!getLocalTime(&timeinfo, 60000)) {
-
-      Serial.println("TIME SYNC FAILED");
-
-      showScreen(
-        "TIME SYNC FAILED",
-        "HTTPS unavailable",
-        "Check connection",
-        "#: Retry"
-      );
-
+    if (!getLocalTime(&timeinfo, NTP_ATTEMPT_MS)) {
+      Serial.println("[ntp] timed out");
+      showScreen("TIME SYNC FAILED", "HTTPS unavailable", "Check connection", "#: Retry");
       return false;
     }
   }
 
-  Serial.print("System Time: ");
   time_t now = time(nullptr);
-  Serial.println(ctime(&now));
-
-  Serial.println("NETWORK READY!");
-
+  Serial.printf("[ntp] UTC %s", ctime(&now));
   return true;
+}
+
+bool gatewayConfigured() {
+  return strcmp(GATEWAY_HOST, "YOUR-TUNNEL.trycloudflare.com") != 0 &&
+    GATEWAY_HOST[0] != '\0' && strpbrk(GATEWAY_HOST, "/:?#@ ") == nullptr;
+}
+
+bool beginGatewayRequest(WiFiClientSecure& client, HTTPClient& http) {
+  client.setCACert(ROOT_CA);
+  client.setHandshakeTimeout(10);
+  http.setConnectTimeout(CONNECT_TIMEOUT_MS);
+  http.setTimeout(READ_TIMEOUT_MS);
+  return http.begin(client, String("https://") + GATEWAY_HOST + ORDER_PATH);
+}
+
+void logTransportError(WiFiClientSecure& client, int httpCode) {
+  char tlsError[160] = {};
+  int tlsCode = client.lastError(tlsError, sizeof(tlsError));
+  Serial.printf("[https] transport=%d (%s), tls=%d (%s)\n", httpCode,
+    HTTPClient::errorToString(httpCode).c_str(), tlsCode, tlsError);
+}
+
+void diagnoseGateway() {
+  if (!gatewayConfigured()) {
+    showScreen("CONFIG REQUIRED", "Set the tunnel host", "", "D: Test network");
+    return;
+  }
+  if (!prepareNetwork()) return;
+
+  WiFiClient tcp;
+  bool tcpConnected = tcp.connect(GATEWAY_HOST, 443, CONNECT_TIMEOUT_MS);
+  tcp.stop();
+  Serial.printf("[tcp] port 443 %s\n", tcpConnected ? "connected" : "failed");
+  if (!tcpConnected) {
+    showScreen("TCP FAILED", "Check tunnel access", "", "D: Retry probe");
+    return;
+  }
+
+  WiFiClientSecure client;
+  HTTPClient http;
+  if (!beginGatewayRequest(client, http)) {
+    showScreen("HTTPS SETUP FAILED", "Check tunnel host", "", "D: Retry probe");
+    return;
+  }
+  int status = http.GET();
+  if (status <= 0) logTransportError(client, status);
+  Serial.printf("[https] diagnostic GET returned %d (expected gateway JSON 404)\n", status);
+  JsonDocument result;
+  bool gatewayReached = status == 404 && !deserializeJson(result, http.getString()) &&
+    strcmp(result["message"] | "", "Endpoint not available") == 0;
+  http.end();
+  showScreen(gatewayReached ? "GATEWAY REACHED" : "PROBE FAILED",
+    "HTTPS status: " + String(status), "No order submitted", "D: Test again");
 }
 
 
@@ -724,13 +735,13 @@ void submitOrder() {
     return;
   }
 
-  if (String(DEVICE_KEY) == "PASTE_NEW_DEVICE_KEY_HERE") {
-    Serial.println("Set the new temporary device key first.");
-    showScreen("CONFIG REQUIRED", "Set device key", "Contact staff", "Order not sent");
+  if (!gatewayConfigured() || strlen(DEVICE_KEY) < 32) {
+    Serial.println("[config] set the tunnel hostname and a matching temporary device key");
+    showScreen("CONFIG REQUIRED", "Set host and key", "Contact staff", "Order not sent");
     return;
   }
 
-  if (!connectWiFi()) {
+  if (!prepareNetwork()) {
     return;
   }
 
@@ -748,20 +759,14 @@ void submitOrder() {
 
   WiFiClientSecure client;
 
-  // Verify HTTPS server certificate
-  client.setCACert(ROOT_CA);
-
   HTTPClient http;
 
-  if (!http.begin(client, API_URL)) {
+  if (!beginGatewayRequest(client, http)) {
 
     Serial.println("HTTPS initialization failed");
     showRetryScreen();
     return;
   }
-
-  http.setConnectTimeout(10000);
-  http.setTimeout(15000);
 
   http.addHeader(
     "Content-Type",
@@ -786,31 +791,13 @@ void submitOrder() {
 
   serializeJson(request, jsonBody);
 
-  Serial.println("======================");
-  Serial.println("Sending order...");
-  Serial.println(jsonBody);
-
-  // Send HTTP POST request
-  Serial.println("RESTRO DIAGNOSTIC V3");
-  Serial.print("API URL: ");
-  Serial.println(API_URL);
-  time_t now = time(nullptr);
-  Serial.print("System Time (UTC): ");
-  Serial.println(ctime(&now));
-  Serial.print("Free Memory: ");
-  Serial.println(ESP.getFreeHeap());
+  Serial.printf("[order] code=%s request=%s heap=%lu\n", foodCode.c_str(),
+    pendingRequestId.c_str(), (unsigned long)ESP.getFreeHeap());
 
   int httpCode = http.POST(jsonBody);
 
   if (httpCode <= 0) {
-    Serial.print("HTTP Error: ");
-    Serial.println(HTTPClient::errorToString(httpCode));
-    char tlsError[256] = {0};
-    int tlsCode = client.lastError(tlsError, sizeof(tlsError));
-    Serial.print("TLS Error Code: ");
-    Serial.println(tlsCode);
-    Serial.print("TLS Error Message: ");
-    Serial.println(tlsError);
+    logTransportError(client, httpCode);
   }
 
   Serial.print("HTTP Status: ");
@@ -928,7 +915,7 @@ void submitOrder() {
 
     showScreen(
       "ACCESS DENIED",
-      "Check device key",
+      httpCode == 401 ? "Check device key" : "Device not allowed",
       "Contact staff",
       "#: Retry"
     );
@@ -965,17 +952,24 @@ void setup() {
   Serial.println("RESTRO Ordering System");
   Serial.println("Table Number: 1");
 
-  if (connectWiFi()) {
-
-    showScreen(
-      "WIFI CONNECTED",
-      "RESTRO System",
-      "Table 01 Ready",
-      "Connection OK"
-    );
-
-    delay(1500);
-  }
+  WiFi.mode(WIFI_STA);
+  WiFi.setAutoReconnect(false);
+  WiFi.onEvent([](WiFiEvent_t event, WiFiEventInfo_t info) {
+    switch (event) {
+      case ARDUINO_EVENT_WIFI_STA_CONNECTED:
+        Serial.println("[wifi] associated, waiting for DHCP");
+        break;
+      case ARDUINO_EVENT_WIFI_STA_GOT_IP:
+        Serial.printf("[dhcp] address=%s\n", IPAddress(info.got_ip.ip_info.ip.addr).toString().c_str());
+        break;
+      case ARDUINO_EVENT_WIFI_STA_DISCONNECTED:
+        Serial.printf("[wifi] disconnected reason=%u\n", info.wifi_sta_disconnected.reason);
+        break;
+      default:
+        break;
+    }
+  });
+  startWiFiAttempt();
 
   showHomeScreen();
 }
@@ -995,6 +989,11 @@ void loop() {
 
   Serial.print("Key Pressed: ");
   Serial.println(key);
+
+  if (key == 'D') {
+    diagnoseGateway();
+    return;
+  }
 
   // Submit or retry
   if (key == '#') {
